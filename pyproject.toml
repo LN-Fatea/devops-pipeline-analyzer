@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "devops-pipeline-analyzer"
+version = "0.1.0"
+description = "Local Git workspace discovery for CI/CD analysis"
+requires-python = ">=3.13"
+dependencies = ["PyYAML>=6.0.2,<7"]
+
+[project.scripts]
+devops-analyzer = "devops_analyzer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
