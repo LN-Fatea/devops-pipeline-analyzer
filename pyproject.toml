@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devops-pipeline-analyzer"
-version = "0.1.0"
-description = "Local Git workspace discovery for CI/CD analysis"
+version = "0.2.0a1"
+description = "Local CI/CD inventory and static pipeline dependency analysis"
 requires-python = ">=3.13"
 dependencies = ["PyYAML>=6.0.2,<7"]
 

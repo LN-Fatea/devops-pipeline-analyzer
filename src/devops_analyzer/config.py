@@ -50,6 +50,9 @@ class Policy:
     paths: tuple
     patterns: tuple
     repositories: tuple
+    state: Path
+    aliases: dict
+    applications: dict
 
     def blocked(self, rel):
         return (any(os.path.normcase(part) in self.names for part in rel.parts)
@@ -72,8 +75,20 @@ def parse(file, data):
         if output.resolve().is_relative_to(root):
             raise Denied("Keep configuration and outputs outside workspace.root.")
     lists = {}
+    mappings = {}
     for section, defaults in DEFAULTS.items():
         values = data.get(section, {})
+        if section in ("aliases", "applications"):
+            if not isinstance(values, dict):
+                raise Invalid(f"{section} must map identifiers to workspace-relative paths.")
+            for label, value in values.items():
+                validate_path(value)
+                if (not isinstance(label, str) or not label or PureWindowsPath(value).anchor
+                        or ".." in PureWindowsPath(value).parts):
+                    raise Invalid(f"Invalid {section} mapping.")
+            mappings[section] = {k: Path(v.replace(chr(92), "/")).as_posix()
+                                 for k, v in values.items()}
+            continue
         if not isinstance(values, dict) or set(values) - set(defaults):
             raise Invalid(f"Unknown or unsupported setting in {section}.")
         for key, default in defaults.items():
@@ -94,9 +109,13 @@ def parse(file, data):
                     raise Invalid(f"Use relative names in {section}.{key}.")
                 items.append(item)
             lists[key] = items
+    state = (file.parent / validate_path(workspace.get("state", ".devops-analyzer"))).resolve()
+    if state.is_relative_to(root):
+        raise Denied("Keep workspace.state outside the repository root.")
     return Policy(root, tuple(map(os.path.normcase, lists["exclude_directories"])),
                   tuple(map(Path, lists["exclude_paths"])),
-                  tuple(lists["exclude_patterns"]), tuple(lists["exclude_repositories"]))
+                  tuple(lists["exclude_patterns"]), tuple(lists["exclude_repositories"]),
+                  state, mappings["aliases"], mappings["applications"])
 
 
 def initialize(file, root):

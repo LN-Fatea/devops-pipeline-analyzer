@@ -51,7 +51,7 @@ def observe(repo, path, detailed):
     repo.compared += 1
 
 
-def scan(policy, detailed=False):
+def scan(policy, detailed=False, visitor=None):
     root = policy.root
     diagnostics, repos, excluded = [], [], []
     stack, seen = [(root, None)], set()
@@ -123,6 +123,8 @@ def scan(policy, detailed=False):
                     stack.append((entry, owner))
                 elif owner and entry.is_file():
                     observe(owner, entry, detailed)
+                    if visitor is not None:
+                        visitor(owner, entry)
             except OSError:
                 skip(owner, entry)
                 issue(entry, "unreadable_entry")

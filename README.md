@@ -1,6 +1,8 @@
 # DevOps Pipeline Analyzer
 
-Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. The current CLI inventories repositories. It does not parse pipeline definitions or execute builds.
+Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. Experimental prerelease v0.2.0-alpha.1. No builds are executed.
+
+Run devops-analyzer index to build a private local SQLite catalog of candidate source files, refresh to update it, and search TERM to locate file paths. Configuration and state must remain outside the scan root.
 
 ## Install
 
