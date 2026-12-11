@@ -17,7 +17,7 @@ class Parser(argparse.ArgumentParser):
 def execute(argv, response):
     parser = Parser(prog="devops-analyzer")
     indexed = ("index", "refresh")
-    queries_with_target = ("search",)
+    queries_with_target = ("search", "analyze", "explain")
     parser.add_argument("command", choices=("init", "doctor", "discover", "inventory",
                                             *indexed, *queries_with_target))
     parser.add_argument("target", nargs="?", help="Checkout, file, application or search term")

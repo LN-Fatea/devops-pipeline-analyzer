@@ -24,10 +24,10 @@ class AnalysisTests(unittest.TestCase):
         self.assertNotEqual(first["generation"], again["generation"])
         path.write_text("steps:\n- script: mvn package\n", encoding="utf-8")
         self.assertGreater(self.call("refresh")["results"]["reused"], 0)
-        self.assertTrue(self.call("search", "azure")["results"]["matches"])
+        self.assertIn("mvn", json.dumps(self.call("explain", "project")))
         with patch("devops_analyzer.knowledge.Builder.build", side_effect=OSError):
             self.call("refresh", code=4)
-        self.assertTrue(self.call("search", "azure")["results"]["matches"])
+        self.assertIn("mvn", json.dumps(self.call("explain", "project")))
         path.unlink()
         self.call("refresh")
         self.assertEqual(self.call("search", "azure")["results"]["matches"], [])
@@ -35,3 +35,37 @@ class AnalysisTests(unittest.TestCase):
         self.call("search", "project", code=2)
         self.call("refresh")
         self.assertEqual(self.call("search", "project")["results"]["matches"], [])
+
+class ParserTests(unittest.TestCase):
+    def test_export_and_artifact(self):
+        export = {"process": {"phases": [{"name": "Build", "steps": [
+            {"displayName": "compile", "inputs": {"filePath": "ci.ps1"}}]}]}}
+        parsed = extract("build-export.json", json.dumps(export).encode())
+        self.assertEqual(parsed["platform"], "azure-classic")
+        self.assertEqual(parsed["calls"][0]["path"], "ci.ps1")
+        action = extract(".github/workflows/build.yml", b"jobs:\n  build:\n    steps:\n"
+                         b"    - uses: actions/upload-artifact@v4\n      with:\n        name: bundle\n")
+        self.assertTrue(any(f["kind"] == "produces" and f["name"] == "bundle"
+                            for f in action["facts"]))
+
+    def test_platforms(self):
+        cases = [
+            ("azure-pipelines.yml", "steps:\n- template: build.yml", "azure", "template"),
+            (".github/workflows/ci.yml", "jobs:\n  ci:\n    uses: org/lib/.github/workflows/share.yml@v1",
+             "github", "action"),
+            ("bitbucket-pipelines.yml", "pipelines:\n  default:\n    import: lib:main:build",
+             "bitbucket", "import"),
+            (".gitlab-ci.yml", "include:\n- project: org/lib\n  file: /common.yml", "gitlab", "include"),
+            ("Jenkinsfile", "stage('build') { load 'ci.groovy' }", "jenkins", "script"),
+        ]
+        for path, source, platform, call in cases:
+            with self.subTest(path=path):
+                doc = extract(path, source.encode())
+                self.assertEqual(doc["platform"], platform)
+                self.assertEqual(doc["calls"][0]["kind"], call)
+                self.assertGreater(doc["calls"][0]["line"], 0)
+
+    def test_unsafe_yaml_is_inert(self):
+        doc = extract("bad.yml", b"!!python/object/apply:os.system ['echo ignored']")
+        self.assertEqual(doc["issues"], ["unsupported_yaml_shape"])
+        self.assertTrue(extract("bad.yml", b"a: &a [*a]")["issues"])

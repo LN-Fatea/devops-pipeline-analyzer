@@ -1,8 +1,8 @@
 # DevOps Pipeline Analyzer
 
-Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. Experimental prerelease v0.2.0-alpha.1. No builds are executed.
+Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. Experimental prerelease v0.3.0-alpha.1. No builds are executed.
 
-Run devops-analyzer index to build a private local SQLite catalog of candidate source files, refresh to update it, and search TERM to locate file paths. Configuration and state must remain outside the scan root.
+Use index or refresh, then search by platform or path. Use explain TARGET for static declarations from a single pipeline file or checkout. YAML and Jenkins extraction is partial and does not execute source.
 
 ## Install
 

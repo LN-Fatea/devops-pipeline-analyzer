@@ -7,6 +7,61 @@ from . import config
 from .knowledge import database, fingerprint
 
 
+def roots(db, target, meta, reverse):
+    if db.execute("SELECT 1 FROM files WHERE id=?", (target,)).fetchone():
+        return [target]
+    rows = json.loads(meta["inventory"])["repositories"]
+    selected = [r for r in rows if r["path"] == target]
+    if not selected:
+        selected = [r for r in rows if target in (r["name"], r["origin"])]
+    if len(selected) > 1:
+        raise config.Invalid("Ambiguous checkout. Use its workspace-relative path.")
+    if not selected:
+        raise config.Invalid("Unknown target. Search for an indexed path or refresh the index.")
+    condition = ("AND id IN (SELECT target FROM edges WHERE target IS NOT NULL)" if reverse
+                 else "AND revision='' AND platform NOT IN ('support','configuration')")
+    result = db.execute("SELECT id FROM files WHERE checkout=? " + condition + " ORDER BY id",
+                        (selected[0]["path"],))
+    return [r[0] for r in result]
+
+
+def focused(db, args, policy, meta):
+    reverse = args.command == "consumers"
+    target = policy.applications.get(args.target, args.target)
+    initial = roots(db, target, meta, reverse)
+    if not initial and reverse:
+        return {"entries": [], "files": [], "relationships": []}, [dict(code="no_resolved_consumers")]
+    if not initial:
+        return {"entries": []}, [dict(code="no_pipeline_entries")]
+    seen, edges, issues = set(initial[:args.limit]), [], []
+    if len(initial) > args.limit:
+        issues.append(dict(code="node_limit"))
+    output = dict(entries=initial[:args.limit], files=[], relationships=edges)
+    remaining = args.limit * 8
+    for key in sorted(seen):
+        row = db.execute("SELECT * FROM files WHERE id=?", (key,)).fetchone()
+        data = json.loads(row["data"])
+        file = dict(id=key, platform=row["platform"], revision=row["revision"] or "working-tree",
+                    fingerprint=row["digest"][:12])
+        output["files"].append(file)
+        facts = data["facts"]
+        if args.command in ("analyze", "explain"):
+            if len(facts) > remaining:
+                issues.append(dict(code="fact_limit", path=key))
+            file["facts"] = sorted(facts, key=lambda f: f["line"])[:remaining]
+            remaining -= len(file["facts"])
+    diagnostics = json.loads(meta["diagnostics"])
+    output["index_diagnostics"] = len(diagnostics)
+    if reverse and diagnostics:
+        issues.append(dict(code="incomplete_reverse_coverage"))
+    for item in diagnostics:
+        if item["path"] in seen or item["code"] in {
+                "unreadable_directory", "unreadable_entry", "external_git_storage",
+                "submodule_unavailable", "link_skipped", "oversize_source"}:
+            issues.append(item)
+    return output, issues
+
+
 def query(policy, args):
     with closing(database(policy, False)) as db:
         db.execute("BEGIN")
@@ -22,4 +77,6 @@ def query(policy, args):
             issues = [dict(code="search_limit")] if len(matches) > args.limit else []
             result = {"matches": matches[:args.limit],
                       "index_diagnostics": len(json.loads(meta["diagnostics"]))}
+        else:
+            result, issues = focused(db, args, policy, meta)
         return meta["generation"], result, issues
