@@ -73,6 +73,55 @@ class AnalysisTests(unittest.TestCase):
         view = self.call("dependencies", "app", code=3)
         self.assertEqual(view["results"]["relationships"][0]["status"], "excluded")
 
+    def test_trace_redaction_and_environment(self):
+        app = repository(self.root / "api")
+        (app / "pipeline.yml").write_text(
+            "on: push\njobs:\n  deploy:\n    environment: PROD\n    env:\n"
+            "      TARGET: prod\n      API_KEY: never-show-this-value\n"
+            "    steps:\n    - run: echo $TARGET\n"
+            "  test:\n    environment: DEV\n    env:\n      TARGET: dev\n")
+        self.call("index")
+        view = self.call("trace", "api", "--variable", "TARGET")
+        self.assertEqual(len(view["results"]["matches"]), 3)
+        self.assertNotIn("never-show-this-value", json.dumps(self.call("analyze", "api")))
+        db = self.base / ".devops-analyzer" / "analysis.sqlite3"
+        self.assertNotIn(b"never-show-this-value", db.read_bytes())
+        result = self.call("compare", "api", "--environments", "DEV,PROD")
+        self.assertEqual(set(result["results"]["environments"]), {"DEV", "PROD"})
+
+    def test_two_consumers_limit_and_bad_queries(self):
+        app = repository(self.root / "app")
+        (app / "test.sh").write_text("echo ok\n")
+        for n in range(2):
+            (app / f"ci{n}.yaml").write_text("steps:\n- bash: ./test.sh\n")
+        self.call("index")
+        result = self.call("consumers", "app/test.sh", "--limit", "1", code=3)
+        self.assertIn("node_limit", json.dumps(result))
+        self.call("trace", "app", code=2)
+        self.call("compare", "app", "--environments", "DEV", code=2)
+        self.call("search", "app", "--limit", "0", code=2)
+
+    def test_qualified_target_and_template_inputs(self):
+        app = repository(self.root / "apps" / "billing")
+        lib = repository(self.root / "tools" / "shared")
+        data = yaml.safe_load(self.file.read_text(encoding="utf-8"))
+        data["aliases"] = {"standard": "tools/shared"}
+        data["applications"] = {"billing-ci": "apps/billing/custom.yml"}
+        self.file.write_text(yaml.safe_dump(data), encoding="utf-8")
+        (app / "custom.yml").write_text(
+            "steps:\n- template: compile.yml@standard\n  parameters:\n    environment: prod\n")
+        (lib / "compile.yml").write_text(
+            "parameters:\n- name: environment\n  default: dev\nsteps:\n- bash: mvn package\n")
+        self.call("index")
+        view = self.call("trace", "billing-ci", "--variable", "environment")
+        result = view["results"]
+        supplied = next(f["supplied_inputs"] for f in result["files"] if "supplied_inputs" in f)
+        self.assertEqual(supplied[0]["default"], "dev")
+        self.assertEqual(supplied[0]["callers"][0]["value"], "prod")
+        reverse = self.call("consumers", "tools/shared")
+        self.assertEqual(reverse["results"]["entries"], ["tools/shared/compile.yml"])
+
+
 class ParserTests(unittest.TestCase):
     def test_export_and_artifact(self):
         export = {"process": {"phases": [{"name": "Build", "steps": [

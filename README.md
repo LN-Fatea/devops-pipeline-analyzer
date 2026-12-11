@@ -1,8 +1,8 @@
 # DevOps Pipeline Analyzer
 
-Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. Experimental prerelease v0.4.0-alpha.1. No builds are executed.
+Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. Experimental prerelease v0.5.0-alpha.1. No builds are executed.
 
-Use index or refresh, then dependencies TARGET or consumers TARGET to follow file references. Explicit revisions require local Git objects. Review unresolved and ambiguous references before using results.
+Use refresh, then explain TARGET, trace TARGET --variable NAME, trace TARGET --artifact NAME, or compare TARGET --environments DEV,PROD. Scoped evidence is static and runtime values can remain unknown.
 
 ## Install
 

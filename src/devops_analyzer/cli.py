@@ -17,11 +17,16 @@ class Parser(argparse.ArgumentParser):
 def execute(argv, response):
     parser = Parser(prog="devops-analyzer")
     indexed = ("index", "refresh")
-    queries_with_target = ("search", "analyze", "explain", "resolve", "dependencies", "consumers")
+    queries_with_target = ("search", "analyze", "explain", "resolve", "dependencies",
+                           "consumers", "trace", "compare")
     parser.add_argument("command", choices=("init", "doctor", "discover", "inventory",
                                             *indexed, *queries_with_target))
     parser.add_argument("target", nargs="?", help="Checkout, file, application or search term")
     parser.add_argument("--limit", type=int, default=40, help="Query size, 1 to 500")
+    traces = parser.add_mutually_exclusive_group()
+    traces.add_argument("--variable")
+    traces.add_argument("--artifact")
+    parser.add_argument("--environments", help="Two comma-separated environment names")
     parser.add_argument("--root", help="Existing local repository directory (init only)")
     parser.add_argument("--config", default="workspace.yaml")
     parser.add_argument("--format", choices=("json",), default="json")
@@ -31,6 +36,15 @@ def execute(argv, response):
         raise config.Invalid("Use --limit from 1 to 500.")
     if (args.command in queries_with_target) != bool(args.target):
         raise config.Invalid("Provide one target for queries only.")
+    if (args.command == "trace") != bool(args.variable or args.artifact):
+        raise config.Invalid("trace requires --variable or --artifact.")
+    if args.command == "compare":
+        names = [v.strip() for v in (args.environments or "").split(",")]
+        if len(names) != 2 or not all(names) or names[0].casefold() == names[1].casefold():
+            raise config.Invalid("compare requires --environments DEV,PROD.")
+        args.environments = ",".join(names)
+    elif args.environments is not None:
+        raise config.Invalid("--environments requires compare.")
     file = config.validate_path(args.config).absolute()
     if args.command == "init":
         if args.root is None:

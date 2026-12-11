@@ -72,6 +72,24 @@ def traverse(db, initial, reverse, limit):
     return seen, edges, notices
 
 
+def bindings(facts):
+    """Record same-file lexical candidates. Never collapse conditional alternatives."""
+    result = []
+    for use in facts:
+        if use["kind"] != "reference" or use["name"].startswith("["):
+            continue
+        candidates = [d for d in facts if d["kind"] == "definition"
+                      and d["name"] == use["name"] and (not d["scope"]
+                      or d["scope"] == use["scope"] or use["scope"].startswith(d["scope"] + "/"))]
+        if candidates:
+            depth = max(len(d["scope"]) for d in candidates)
+            closest = [d for d in candidates if len(d["scope"]) == depth]
+            result.append(dict(name=use["name"], line=use["line"],
+                               candidate_lines=[d["line"] for d in closest],
+                               status="lexical_candidate" if len(closest) == 1 else "ambiguous"))
+    return result
+
+
 def focused(db, args, policy, meta):
     reverse = args.command == "consumers"
     target = policy.applications.get(args.target, args.target)
@@ -82,6 +100,15 @@ def focused(db, args, policy, meta):
         return {"entries": []}, [dict(code="no_pipeline_entries")]
     seen, edges, issues = traverse(db, initial, reverse, args.limit)
     output = dict(entries=initial[:args.limit], files=[], relationships=edges)
+    incoming = {}
+    for edge in edges:
+        for argument in edge.pop("arguments", []):
+            if edge["target"] and not argument["name"].startswith("["):
+                incoming.setdefault((edge["target"], argument["name"]), []).append(
+                    dict(caller=edge["source"], **argument))
+    matches = []
+    envs = args.environments.split(",") if args.environments else []
+    comparisons = {env: [] for env in envs}
     remaining = args.limit * 8
     for key in sorted(seen):
         row = db.execute("SELECT * FROM files WHERE id=?", (key,)).fetchone()
@@ -90,11 +117,48 @@ def focused(db, args, policy, meta):
                     fingerprint=row["digest"][:12])
         output["files"].append(file)
         facts = data["facts"]
+        if args.command in ("explain", "analyze", "trace"):
+            selected = facts if not args.variable else [f for f in facts if f["name"] == args.variable]
+            file["bindings"] = bindings(selected[:args.limit * 8])[:args.limit]
+            supplied = []
+            for definition in selected:
+                if definition.get("source") not in ("parameters", "inputs"):
+                    continue
+                options = incoming.get((key, definition["name"]), [])
+                if options:
+                    supplied.append(dict(name=definition["name"], declaration=definition["line"],
+                                         default=definition["value"], callers=options[:args.limit]))
+            if supplied:
+                file["supplied_inputs"] = supplied[:args.limit]
         if args.command in ("analyze", "explain"):
             if len(facts) > remaining:
                 issues.append(dict(code="fact_limit", path=key))
             file["facts"] = sorted(facts, key=lambda f: f["line"])[:remaining]
             remaining -= len(file["facts"])
+        if args.command == "trace":
+            kinds = ("definition", "reference") if args.variable else ("produces", "consumes")
+            for fact in facts:
+                if fact["kind"] in kinds and fact["name"] == (args.variable or args.artifact):
+                    matches.append(dict(file=key, **fact))
+        if envs:
+            for env in envs:
+                scopes = {f["scope"] for f in facts if f["kind"] == "environment"
+                          and f["name"].casefold() == env.casefold()}
+                for f in facts:
+                    if f["kind"] == "definition" and f["scope"] in scopes:
+                        comparisons[env].append(dict(file=key, **f))
+                    if f["kind"] == "environment" and f["name"].casefold() == env.casefold():
+                        comparisons[env].append(dict(file=key, **f))
+    if args.command == "trace":
+        output["matches"] = matches[:args.limit]
+        if not matches:
+            issues.append(dict(code="no_static_match"))
+        if len(matches) > args.limit:
+            issues.append(dict(code="match_limit"))
+    if envs:
+        output["environments"] = {k: v[:args.limit] for k, v in comparisons.items()}
+        if any(not v or len(v) > args.limit for v in comparisons.values()):
+            issues.append(dict(code="incomplete_environment_comparison"))
     diagnostics = json.loads(meta["diagnostics"])
     output["index_diagnostics"] = len(diagnostics)
     if reverse and diagnostics:
