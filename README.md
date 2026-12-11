@@ -1,8 +1,8 @@
 # DevOps Pipeline Analyzer
 
-Discover local Git checkouts and inspect repository metadata before investigating CI/CD pipelines. Experimental prerelease v0.5.0-alpha.1. No builds are executed.
+Trace CI/CD definitions across local Git checkouts using a JSON CLI or an agent skill. The analyzer reads files and local Git objects without running builds. Static analysis is experimental. Verify important conclusions against the cited sources.
 
-Use refresh, then explain TARGET, trace TARGET --variable NAME, trace TARGET --artifact NAME, or compare TARGET --environments DEV,PROD. Scoped evidence is static and runtime values can remain unknown.
+**Using GitHub Copilot?** See the [local VS Code setup and examples](docs/copilot.md). The skill needs the installed CLI and access to the local workspace.
 
 ## Install
 
@@ -42,9 +42,47 @@ Directory names match at any depth. Exact paths and globs use workspace-relative
 
 Use trusted, stationary local clones. The scanner skips links and junctions, Git storage outside the workspace, alternate object stores and Git configuration includes. These can result in partial coverage. Missing submodules are reported without downloading them. The scanner is not a sandbox for adversarial Git storage.
 
-## Optional Codex integration
+## Index and query
 
-The [discovery skill](integrations/codex/devops-pipeline-analyzer/SKILL.md) uses the installed CLI and a selected configuration. Copy its containing directory into an approved skills location if needed.
+Run these commands from the directory containing workspace.yaml. Replace the sample names with paths returned by search.
+
+```powershell
+devops-analyzer index
+devops-analyzer search github --limit 15
+devops-analyzer explain app/.github/workflows/ci.yml
+devops-analyzer dependencies app
+devops-analyzer consumers templates
+devops-analyzer trace app --variable TARGET
+devops-analyzer trace app --artifact bundle
+devops-analyzer compare app --environments DEV,PROD
+devops-analyzer refresh
+```
+
+`index` reparses files. `refresh` creates or updates the database, rehashes candidates, reuses unchanged facts and rebuilds relationships. Both write to `.devops-analyzer/analysis.sqlite3` beside the configuration unless you set `workspace.state` to a separate directory. Keep this private and outside the scan root. Use one state directory per configuration. A failed transaction leaves the preceding generation intact.
+
+Search matches indexed file IDs and platform names. Targets accept checkout paths, unambiguous names, file IDs or configured application keys. A checkout query can include multiple pipelines and templates. Choose a single entry file for precise results. Use a returned `file@commit` ID for a pinned version. `resolve` and `dependencies` follow static calls. `consumers` follows the reverse direction. `analyze` and `explain` include source facts. Queries read the last generation without checking disk changes. Refresh after edits or changes to refs or policy.
+
+Optional top-level mappings in workspace.yaml can disambiguate repositories and select custom entry files.
+
+```yaml
+aliases:
+  team/templates: engineering/shared
+applications:
+  invoices: services/invoices/ci/build.yml
+  legacy: exports/azure/build-export.json
+```
+
+### Interpretation and limits
+
+- Azure YAML templates, GitHub reusable workflows and actions, Bitbucket imports, GitLab includes and Jenkins call sites are supported as static patterns. Jenkins libraries, generated pipelines, runtime expressions and platform-managed settings may remain unresolved. The scanner does not evaluate arbitrary code.
+- Explicitly mapped Azure Classic JSON exports can expose phases and file-based tasks. Their evidence is file-level only. Exported task settings are not executed. Static hints may omit dynamically generated dependencies.
+- Explicit refs require locally available Git objects. Unpinned references use working files. Unqualified repository names can match origin suffixes. Use aliases to resolve uncertain identities. Paths, refs and structural labels may be sensitive. Keep the database and output in an approved environment.
+- Line references point to declarations or command blocks. Tool and script matches are heuristic. Matrix combinations stop at 64. Each candidate file is limited to 2 MiB. Basic lexical binding candidates and environment-scoped declarations are not definitive runtime values. Literal values are restricted. Review redaction before sharing results.
+- Use `--limit 1` through `--limit 500` to control query scope. Inspect partial diagnostics. Unknown or unsupported constructs can also escape detection. A successful command does not prove full runtime coverage.
+
+## Other agent skills
+
+Copy the containing skill directory for [Codex](integrations/codex/devops-pipeline-analyzer/SKILL.md) into `.agents/skills/` or for [Claude Code](integrations/claude-code/devops-pipeline-analyzer/SKILL.md) into `.claude/skills/` in the analysis workspace. Install only the adapter for your host. All adapters call the same local CLI.
 
 ## Development
 
