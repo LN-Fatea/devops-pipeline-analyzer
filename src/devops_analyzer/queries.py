@@ -174,7 +174,7 @@ def focused(db, args, policy, meta):
 def query(policy, args):
     with closing(database(policy, False)) as db:
         db.execute("BEGIN")
-        meta = dict(db.execute("SELECT name,value FROM meta"))
+        meta = dict(db.execute("SELECT name,value FROM meta WHERE name NOT LIKE 'snapshot:%'"))
         if meta.get("policy") != fingerprint(policy):
             raise config.Invalid("Workspace policy or parser changed. Refresh before querying.")
         if args.command == "search":

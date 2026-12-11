@@ -29,6 +29,9 @@ In a new chat, select the local agent. Type `/` and select `devops-pipeline-anal
 - “Explain the pipeline in app/azure-pipelines.yml. Cite the source files and show unresolved templates.”
 - “Which checked-out pipelines reference the templates repository? Separate pinned versions from working files.”
 - “Using the existing snapshot only, trace TARGET in app/.github/workflows/ci.yml.”
+- “Compare the staged templates checkout against HEAD. List direct and indirect callers and separate pinned versions.”
+- “Compare saved snapshots baseline and candidate. Which template references changed?”
+- “Diagnose app using only the sanitized log at C:\Logs\build.log. Cite failure lines without quoting the log.”
 
 The first refresh creates a local SQLite database. Review terminal permission prompts. Results should identify paths and lines, the generation being queried and any missing evidence. A partial result (exit 3) can still contain useful evidence.
 

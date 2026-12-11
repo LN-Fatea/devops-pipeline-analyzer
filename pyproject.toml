@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "devops-pipeline-analyzer"
-version = "0.6.0a1"
+version = "0.7.0a1"
 description = "Local CI/CD inventory and static pipeline dependency analysis"
 requires-python = ">=3.13"
 dependencies = ["PyYAML>=6.0.2,<7"]

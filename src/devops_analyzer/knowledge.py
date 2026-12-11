@@ -63,7 +63,7 @@ def node_id(checkout, path, revision=""):
 def commit(admin, ref):
     if not re.fullmatch(r"[\w./-]+", ref) or ref.startswith("-") or ".." in ref:
         raise git.Unavailable("invalid_revision")
-    names = [ref] if ref.startswith("refs/") or re.fullmatch("[a-fA-F0-9]{40,64}", ref) else [
+    names = [ref] if ref == "HEAD" or ref.startswith("refs/") or re.fullmatch("[a-fA-F0-9]{40,64}", ref) else [
         "refs/tags/" + ref, "refs/heads/" + ref, "refs/remotes/origin/" + ref]
     hits = set()
     for name in names:
@@ -208,6 +208,9 @@ class Builder:
 
     def build(self):
         inventory, diagnostics = scan(self.policy, visitor=self.visit)
+        return self.finish(inventory, diagnostics)
+
+    def finish(self, inventory, diagnostics):
         self.rows = {r["path"]: r for r in inventory["repositories"]}
         for path in self.rows:
             if path not in self.admins:
@@ -234,7 +237,7 @@ class Builder:
 def update(policy, refresh):
     with closing(database(policy, True)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        previous = dict(db.execute("SELECT name,value FROM meta"))
+        previous = dict(db.execute("SELECT name,value FROM meta WHERE name='policy'"))
         signature = fingerprint(policy)
         builder = Builder(db, policy, refresh and previous.get("policy") == signature)
         inventory, issues = builder.build()

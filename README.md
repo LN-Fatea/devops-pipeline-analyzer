@@ -80,6 +80,19 @@ applications:
 - Line references point to declarations or command blocks. Tool and script matches are heuristic. Matrix combinations stop at 64. Each candidate file is limited to 2 MiB. Basic lexical binding candidates and environment-scoped declarations are not definitive runtime values. Literal values are restricted. Review redaction before sharing results.
 - Use `--limit 1` through `--limit 500` to control query scope. Inspect partial diagnostics. Unknown or unsupported constructs can also escape detection. A successful command does not prove full runtime coverage.
 
+## Change impact and log diagnosis
+
+Compare staged or working changes with HEAD, compare two local refs, or retain a graph for later comparison. See the [engineering command guide](docs/engineering.md) for scope, interpretation and privacy limits.
+
+```powershell
+devops-analyzer impact --repo templates --staged
+devops-analyzer impact --repo templates --working-tree
+devops-analyzer compare templates --from refs/tags/v1 --to HEAD
+devops-analyzer refresh
+devops-analyzer snapshot create --name baseline
+devops-analyzer diagnose app --log C:\Logs\sanitized.log
+```
+
 ## Other agent skills
 
 Copy the containing skill directory for [Codex](integrations/codex/devops-pipeline-analyzer/SKILL.md) into `.agents/skills/` or for [Claude Code](integrations/claude-code/devops-pipeline-analyzer/SKILL.md) into `.claude/skills/` in the analysis workspace. Install only the adapter for your host. All adapters call the same local CLI.

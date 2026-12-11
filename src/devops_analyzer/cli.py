@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import sqlite3
 
-from . import config, git, knowledge, queries
+from . import config, engineering, evidence, git, knowledge, queries
 from .discovery import scan
 
 
@@ -15,13 +15,22 @@ class Parser(argparse.ArgumentParser):
 
 
 def execute(argv, response):
-    parser = Parser(prog="devops-analyzer")
+    parser = Parser(prog="devops-analyzer", allow_abbrev=False)
     indexed = ("index", "refresh")
     queries_with_target = ("search", "analyze", "explain", "resolve", "dependencies",
-                           "consumers", "trace", "compare")
+                           "consumers", "trace", "compare", "snapshot", "diagnose")
     parser.add_argument("command", choices=("init", "doctor", "discover", "inventory",
-                                            *indexed, *queries_with_target))
+                                            "impact", *indexed, *queries_with_target))
     parser.add_argument("target", nargs="?", help="Checkout, file, application or search term")
+    parser.add_argument("snapshots", nargs="*", help="Two names for snapshot compare")
+    parser.add_argument("--repo", help="Checkout to inspect for impact")
+    parser.add_argument("--from", dest="before", help="Local baseline ref")
+    parser.add_argument("--to", dest="after", help="Local comparison ref")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--working-tree", action="store_true")
+    mode.add_argument("--staged", action="store_true")
+    parser.add_argument("--name", help="New immutable snapshot name")
+    parser.add_argument("--log", help="Sanitized local log outside source and state")
     parser.add_argument("--limit", type=int, default=40, help="Query size, 1 to 500")
     traces = parser.add_mutually_exclusive_group()
     traces.add_argument("--variable")
@@ -38,7 +47,25 @@ def execute(argv, response):
         raise config.Invalid("Provide one target for queries only.")
     if (args.command == "trace") != bool(args.variable or args.artifact):
         raise config.Invalid("trace requires --variable or --artifact.")
-    if args.command == "compare":
+    revision_compare = args.command == "compare" and bool(args.before or args.after)
+    if (args.command == "impact") != bool(args.repo):
+        raise config.Invalid("impact requires --repo CHECKOUT.")
+    if args.command == "impact":
+        if not (args.working_tree or args.staged) or args.after:
+            raise config.Invalid("Choose --working-tree or --staged for impact. Use compare for two refs.")
+    elif args.working_tree or args.staged or ((args.before or args.after) and not revision_compare):
+        raise config.Invalid("Unexpected comparison options.")
+    if revision_compare and not (args.before and args.after):
+        raise config.Invalid("Supply both --from and --to.")
+    if (args.command == "diagnose") != bool(args.log):
+        raise config.Invalid("diagnose requires --log PATH.")
+    if args.command == "snapshot":
+        if not ((args.target == "create" and args.name and not args.snapshots) or
+                (args.target == "compare" and not args.name and len(args.snapshots) == 2)):
+            raise config.Invalid("Use snapshot create --name NAME or snapshot compare A B.")
+    elif args.snapshots or args.name:
+        raise config.Invalid("Unexpected snapshot arguments.")
+    if args.command == "compare" and not revision_compare:
         names = [v.strip() for v in (args.environments or "").split(",")]
         if len(names) != 2 or not all(names) or names[0].casefold() == names[1].casefold():
             raise config.Invalid("compare requires --environments DEV,PROD.")
@@ -55,8 +82,17 @@ def execute(argv, response):
     if args.root is not None:
         raise config.Invalid("--root applies only to init.")
     policy = config.load(file)
-    if args.command in indexed or args.command in queries_with_target:
-        if args.command in indexed:
+    if args.command in indexed or args.command in queries_with_target or args.command == "impact":
+        if args.command == "impact" or revision_compare:
+            generation, result, issues = engineering.impact(policy, args)
+            freshness = "live_local_comparison"
+        elif args.command == "snapshot":
+            generation, result, issues = evidence.snapshot(policy, args)
+            freshness = "retained_generation"
+        elif args.command == "diagnose":
+            generation, result, issues = evidence.diagnose(policy, args)
+            freshness = "supplied_log_and_indexed_snapshot"
+        elif args.command in indexed:
             git.run("--version")
             generation, result, issues = knowledge.update(policy, args.command == "refresh")
             freshness = "new_generation"
