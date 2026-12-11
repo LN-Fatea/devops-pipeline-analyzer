@@ -25,6 +25,53 @@ def roots(db, target, meta, reverse):
     return [r[0] for r in result]
 
 
+def traverse(db, initial, reverse, limit):
+    src, dst = ("target", "source") if reverse else ("source", "target")
+    queue = deque((key, ()) for key in initial)
+    seen, edges, notices = set(), [], []
+    while queue:
+        key, ancestors = queue.popleft()
+        if key in seen:
+            continue
+        if len(seen) >= limit:
+            notices.append(dict(code="node_limit", path=key))
+            break
+        seen.add(key)
+        chain = ancestors + (key,)
+        for row in db.execute(f"SELECT * FROM edges WHERE {src}=? ORDER BY rowid", (key,)):
+            if len(edges) >= limit * 4:
+                notices.append(dict(code="edge_limit", path=key))
+                return seen, edges, notices
+            other = row[dst]
+            edge = dict(source=row["source"], target=row["target"], status=row["status"],
+                        **json.loads(row["data"]))
+            edges.append(edge)
+            if other in chain:
+                notices.append(dict(code="cycle", path=key, target=other))
+            elif other and other not in seen:
+                queue.append((other, chain))
+    # Multiple entry points may mask a cycle during breadth-first discovery.
+    children = {key: [] for key in seen}
+    for edge in edges:
+        if edge["target"] in seen and edge["source"] in seen:
+            children[edge["source"]].append(edge["target"])
+    active, finished = set(), set()
+    def visit(key):
+        if key in active:
+            if not any(n["code"] == "cycle" for n in notices):
+                notices.append(dict(code="cycle", path=key))
+            return
+        if key not in finished:
+            active.add(key)
+            for child in children[key]:
+                visit(child)
+            active.remove(key)
+            finished.add(key)
+    for key in sorted(seen):
+        visit(key)
+    return seen, edges, notices
+
+
 def focused(db, args, policy, meta):
     reverse = args.command == "consumers"
     target = policy.applications.get(args.target, args.target)
@@ -33,9 +80,7 @@ def focused(db, args, policy, meta):
         return {"entries": [], "files": [], "relationships": []}, [dict(code="no_resolved_consumers")]
     if not initial:
         return {"entries": []}, [dict(code="no_pipeline_entries")]
-    seen, edges, issues = set(initial[:args.limit]), [], []
-    if len(initial) > args.limit:
-        issues.append(dict(code="node_limit"))
+    seen, edges, issues = traverse(db, initial, reverse, args.limit)
     output = dict(entries=initial[:args.limit], files=[], relationships=edges)
     remaining = args.limit * 8
     for key in sorted(seen):

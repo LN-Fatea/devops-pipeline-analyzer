@@ -36,6 +36,43 @@ class AnalysisTests(unittest.TestCase):
         self.call("refresh")
         self.assertEqual(self.call("search", "project")["results"]["matches"], [])
 
+    def test_revision_and_reverse_lookup(self):
+        app = repository(self.root / "app")
+        shared = repository(self.root / "templates")
+        git(shared, "remote", "add", "origin", "https://dev.azure.com/example/team/_git/templates")
+        entry = shared / "build.yml"
+        entry.write_text("steps:\n- script: mvn package\n", encoding="utf-8")
+        git(shared, "add", "build.yml")
+        git(shared, "commit", "-m", "Shared build")
+        git(shared, "tag", "v1")
+        oid = git(shared, "rev-parse", "HEAD")
+        entry.write_text("steps:\n- script: npm install\n", encoding="utf-8")
+        (app / "azure-pipelines.yml").write_text(
+            "resources:\n  repositories:\n  - repository: lib\n    name: team/templates\n"
+            "    ref: refs/tags/v1\nsteps:\n- template: build.yml@lib\n", encoding="utf-8")
+        self.call("index")
+        view = self.call("explain", "app")["results"]
+        pinned = "templates/build.yml@" + oid
+        self.assertEqual(view["relationships"][0]["target"], pinned)
+        self.assertIn("mvn", json.dumps(view))
+        self.assertNotIn("npm", json.dumps(view))
+        callers = self.call("consumers", pinned)["results"]["relationships"]
+        self.assertEqual(callers[0]["source"], "app/azure-pipelines.yml")
+        git(shared, "tag", "-d", "v1")
+        self.call("refresh", code=3)
+        self.assertIn("missing_revision", json.dumps(self.call("resolve", "app", code=3)))
+
+    def test_cycle_and_exclusions(self):
+        app = repository(self.root / "app")
+        for here, there in [("azure-pipelines", "second"), ("second", "azure-pipelines")]:
+            (app / (here + ".yml")).write_text(f"steps:\n- template: {there}.yml\n")
+        self.call("index")
+        self.assertIn("cycle", json.dumps(self.call("dependencies", "app/azure-pipelines.yml", code=3)))
+        self.configure(exclude_paths=["app/second.yml"])
+        self.call("refresh", code=3)
+        view = self.call("dependencies", "app", code=3)
+        self.assertEqual(view["results"]["relationships"][0]["status"], "excluded")
+
 class ParserTests(unittest.TestCase):
     def test_export_and_artifact(self):
         export = {"process": {"phases": [{"name": "Build", "steps": [
