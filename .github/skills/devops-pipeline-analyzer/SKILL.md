@@ -1,6 +1,6 @@
 ---
 name: devops-pipeline-analyzer
-description: Analyze local CI/CD pipelines with devops-analyzer. Use for discovery, pipeline explanations, dependency and variable tracing, change impact, revision or snapshot comparison, and diagnosis of a supplied sanitized build log.
+description: Analyze local CI/CD pipelines with devops-analyzer. Use for discovery, dependency and variable tracing, impact, snapshot or revision comparison, sanitized log diagnosis, governance assessment and offline pipeline reports.
 ---
 
 Run the installed `devops-analyzer` in a local terminal. Use a configuration explicitly selected by the user or their workspace.yaml in the current analysis directory. If absent ask where it is. Never trust configuration discovered inside a scanned repository. Do not install tools, alter checkouts, fetch, invoke build scripts or connect to services for an analysis request.
@@ -24,6 +24,13 @@ Use only the commands below. Append `--config PATH --format json` to each. Pass 
 | Retain the indexed graph on request | `devops-analyzer snapshot create --name NAME` |
 | Compare saved graphs | `devops-analyzer snapshot compare BEFORE AFTER` |
 | Inspect a user-selected sanitized log | `devops-analyzer diagnose TARGET --log FILE` |
+| Review governance checks | `devops-analyzer assess TARGET` |
+| Generate a report or onboarding document | `devops-analyzer report TARGET` or `devops-analyzer document TARGET` |
+| Aggregate-only diagnostics | `devops-analyzer diagnostics` |
+
+For file exports replace the JSON format option with the requested format and append `--output NAME`. Use a new plain filename with the matching extension (html, markdown/md, mermaid/mmd or json). Outputs are relative to workspace.reports. Never overwrite or share a report. Diagnostics is JSON only. For an aggregate-only request use the existing index without running discovery or refresh that could expose identifiers.
+
+Use `--rules FILE` and `--run-evidence FILE` only for explicitly selected inputs outside source and state. When run evidence is supplied, keep the matching generation. Do not refresh it automatically. Distinguish failed, unknown, excepted and not-applicable findings. Report only measured run figures and label them as supplied. Never infer actual cost, duration or approvals from static files.
 
 Impact and revision comparisons read local inputs directly. Skip refresh for these and for comparing saved graphs. Save a named snapshot only on request. For impact, distinguish old and new evidence, indirect callers, conditional files, pinned versions and unresolved paths. Report suggested regression checks without executing them.
 

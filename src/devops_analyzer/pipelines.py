@@ -6,7 +6,7 @@ import re
 
 import yaml
 
-PARSER = 1
+PARSER = 2
 LIMIT = 2 * 1024 * 1024
 SECRET = re.compile(r"secret|token|passw|credential|private.?key|api.?key|connection.?string|"
                     r"gh[pousr]_|github_pat_|AKIA[A-Z0-9]|://|[A-Za-z0-9+/]{32,}", re.I)
@@ -156,6 +156,10 @@ def extract(path, raw):
     try:
         text = raw.decode("utf-8-sig")
         name = PurePosixPath(path).name
+        for line, content in enumerate(text.splitlines(), 1):
+            runtime = re.match(r"""^\s*["']?(java|node|python|dotnet)-version["']?\s*:\s*["']?(\d{1,3}(?:\.\d{1,3}){0,2})(?:["'\s]|$)""", content, re.I)
+            if runtime:
+                fact("runtime", runtime[1].lower(), line, version=runtime[2])
         if name.endswith(".json") and name != "package.json":
             classic(json.loads(text))
             return result
@@ -234,6 +238,13 @@ def extract(path, raw):
             for key, value in obj.items():
                 line = obj.lines[key]
                 child_scope = scope
+                if platform == "github" and key == "permissions" and value == "write-all":
+                    fact("permission", "write-all", line, scope)
+                if (key in ("env", "variables") and isinstance(value, Mapping)):
+                    for var, literal in value.items():
+                        if (SECRET.search(var) and isinstance(literal, str) and literal.strip()
+                                and not re.search(r"[$%]|^@|^\{\{|^secrets\.", literal)):
+                            fact("sensitive_literal", "possible-inline-value", value.lines[var], scope)
                 if parent == "jobs" or (obj is doc and platform == "gitlab"
                                          and key not in reserved and isinstance(value, dict)):
                     child_scope = "/".join(filter(None, (scope, label(key))))
@@ -292,6 +303,8 @@ def extract(path, raw):
                     if target.startswith("./"):
                         call("action", target, line)
                     elif target in ("actions/upload-artifact", "actions/download-artifact"):
+                        fact("artifact_action", target, line, scope,
+                             pinned=bool(re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", ref)))
                         options = obj.get("with", {})
                         artifact = options.get("name", "artifact") if isinstance(options, dict) else "artifact"
                         fact("produces" if "upload" in target else "consumes", artifact, line, scope)

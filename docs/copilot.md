@@ -31,6 +31,9 @@ In a new chat, select the local agent. Type `/` and select `devops-pipeline-anal
 - “Using the existing snapshot only, trace TARGET in app/.github/workflows/ci.yml.”
 - “Compare the staged templates checkout against HEAD. List direct and indirect callers and separate pinned versions.”
 - “Compare saved snapshots baseline and candidate. Which template references changed?”
+- “Create an offline HTML report for app as review.html. Explain failed and unknown checks separately.”
+- “Generate a Markdown onboarding document for app and cite the source register.”
+- “Return only aggregate diagnostics. Do not include repository names or logs.”
 - “Diagnose app using only the sanitized log at C:\Logs\build.log. Cite failure lines without quoting the log.”
 
 The first refresh creates a local SQLite database. Review terminal permission prompts. Results should identify paths and lines, the generation being queried and any missing evidence. A partial result (exit 3) can still contain useful evidence.

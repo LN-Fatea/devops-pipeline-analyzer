@@ -93,6 +93,21 @@ devops-analyzer snapshot create --name baseline
 devops-analyzer diagnose app --log C:\Logs\sanitized.log
 ```
 
+## Reports and governance
+
+Refresh the index after upgrading. The parser now collects additional security and runtime evidence. Older snapshots with an incompatible parser fingerprint cannot be read by this version.
+
+```powershell
+devops-analyzer refresh
+devops-analyzer assess app
+devops-analyzer document app --output onboarding.md
+devops-analyzer report app --format html --output review.html
+devops-analyzer report app --format mermaid --output dependencies.mmd
+devops-analyzer diagnostics --output counts.json
+```
+
+The [reporting guide](docs/reporting.md) covers rule overrides, approved exceptions, optional run evidence, source locations and export privacy. Reports stay local. Only diagnostics is designed for aggregate-only sharing.
+
 ## Other agent skills
 
 Copy the containing skill directory for [Codex](integrations/codex/devops-pipeline-analyzer/SKILL.md) into `.agents/skills/` or for [Claude Code](integrations/claude-code/devops-pipeline-analyzer/SKILL.md) into `.claude/skills/` in the analysis workspace. Install only the adapter for your host. All adapters call the same local CLI.

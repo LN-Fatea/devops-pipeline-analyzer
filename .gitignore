@@ -16,3 +16,5 @@ __pycache__/
 /workspace.yaml
 /.devops-analyzer/
 /reports/
+/rules.yaml
+/run-evidence.json

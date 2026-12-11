@@ -1,5 +1,5 @@
 """Workspace policy. Only explicit exclusions remove source directories."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 import os
 
@@ -53,6 +53,7 @@ class Policy:
     state: Path
     aliases: dict
     applications: dict
+    reports: Path = field(repr=False)
 
     def blocked(self, rel):
         return (any(os.path.normcase(part) in self.names for part in rel.parts)
@@ -112,10 +113,13 @@ def parse(file, data):
     state = (file.parent / validate_path(workspace.get("state", ".devops-analyzer"))).resolve()
     if state.is_relative_to(root):
         raise Denied("Keep workspace.state outside the repository root.")
+    reports = (file.parent / validate_path(workspace.get("reports", "reports"))).resolve()
+    if reports.is_relative_to(root):
+        raise Denied("Keep workspace.reports outside the repository root.")
     return Policy(root, tuple(map(os.path.normcase, lists["exclude_directories"])),
                   tuple(map(Path, lists["exclude_paths"])),
                   tuple(lists["exclude_patterns"]), tuple(lists["exclude_repositories"]),
-                  state, mappings["aliases"], mappings["applications"])
+                  state, mappings["aliases"], mappings["applications"], reports)
 
 
 def initialize(file, root):

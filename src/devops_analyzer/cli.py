@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import sqlite3
 
-from . import config, engineering, evidence, git, knowledge, queries
+from . import config, engineering, evidence, git, knowledge, queries, reporting
 from .discovery import scan
 
 
@@ -17,10 +17,12 @@ class Parser(argparse.ArgumentParser):
 def execute(argv, response):
     parser = Parser(prog="devops-analyzer", allow_abbrev=False)
     indexed = ("index", "refresh")
+    reports = ("assess", "document", "report", "diagnostics")
     queries_with_target = ("search", "analyze", "explain", "resolve", "dependencies",
-                           "consumers", "trace", "compare", "snapshot", "diagnose")
+                           "consumers", "trace", "compare", "snapshot", "diagnose",
+                           "assess", "document", "report")
     parser.add_argument("command", choices=("init", "doctor", "discover", "inventory",
-                                            "impact", *indexed, *queries_with_target))
+                                            "impact", "diagnostics", *indexed, *queries_with_target))
     parser.add_argument("target", nargs="?", help="Checkout, file, application or search term")
     parser.add_argument("snapshots", nargs="*", help="Two names for snapshot compare")
     parser.add_argument("--repo", help="Checkout to inspect for impact")
@@ -38,9 +40,20 @@ def execute(argv, response):
     parser.add_argument("--environments", help="Two comma-separated environment names")
     parser.add_argument("--root", help="Existing local repository directory (init only)")
     parser.add_argument("--config", default="workspace.yaml")
-    parser.add_argument("--format", choices=("json",), default="json")
+    parser.add_argument("--format", choices=tuple(reporting.FORMATS))
+    parser.add_argument("--rules", help="External declarative YAML or JSON policy")
+    parser.add_argument("--run-evidence", help="External run measurements for a single entry")
+    parser.add_argument("--output", help="New filename inside workspace.reports")
     args = parser.parse_args(argv)
     response["command"] = args.command
+    args.format = args.format or ("markdown" if args.command == "document" else "json")
+    if args.command not in reports and (args.format != "json" or args.output is not None):
+        raise config.Invalid("File output and other formats require a reporting command.")
+    if args.command not in ("report", "assess", "document") and (
+            args.rules is not None or args.run_evidence is not None or args.format != "json"):
+        raise config.Invalid("Use report, document or assess for governance options.")
+    if args.output == "" or args.rules == "" or args.run_evidence == "":
+        raise config.Invalid("Supply a nonempty path.")
     if not 1 <= args.limit <= 500:
         raise config.Invalid("Use --limit from 1 to 500.")
     if (args.command in queries_with_target) != bool(args.target):
@@ -82,6 +95,14 @@ def execute(argv, response):
     if args.root is not None:
         raise config.Invalid("--root applies only to init.")
     policy = config.load(file)
+    if args.command in reports:
+        generation, result, issues = reporting.build(policy, args)
+        code = 3 if issues else 0
+        response.update(status="partial" if issues else "complete", results=result,
+                        generation=generation, freshness="indexed_snapshot_not_checked_against_disk",
+                        diagnostics=issues[:args.limit], coverage={"diagnostics": len(issues),
+                        "omitted_diagnostics": max(0, len(issues) - args.limit)})
+        return code, reporting.export(policy, args, response)
     if args.command in indexed or args.command in queries_with_target or args.command == "impact":
         if args.command == "impact" or revision_compare:
             generation, result, issues = engineering.impact(policy, args)
@@ -121,10 +142,14 @@ def main(argv=None):
                     results={}, coverage={}, diagnostics=[])
     try:
         code = execute(argv, response)
+        if isinstance(code, tuple):
+            status, body = code
+            print(body)
+            return status
     except config.Invalid as exc:
         code, error = 2, str(exc)
     except FileExistsError:
-        code, error = 4, "Configuration already exists. Choose another --config."
+        code, error = 4, "Destination already exists. Choose a new filename."
     except FileNotFoundError:
         code, error = 4, "Configuration, root or parent directory does not exist."
     except (config.Denied, git.Unavailable) as exc:
